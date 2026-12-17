@@ -40,6 +40,7 @@ def server(address: tuple) -> bool:
                 case [TypeData.message]:
                     print(data.decode('utf-8'))
                 case fullfilename:
+                    print('server: ', fullfilename, type(data))
                     with open(fullfilename, '+wb') as file:
                         file.write(data)
             status = True

@@ -1,6 +1,8 @@
 import socket
 
 
+log = lambda message, *arg: print(f'\033[32m{message} ', *arg)
+
 class TypeData:
     message: str = '.message'
 
@@ -104,12 +106,37 @@ def segmentation_file_data(
         end_offset: int = start_offset + segment_size
 
         subdata: bytes = data[start_offset:end_offset]
-        subheader: bytes = (segments_number_max - sequence_number).to_bytes(segment_number_size, byteorder='big') # segment invert number
+        subheader: bytes = (segments_number_max - sequence_number).to_bytes(
+            segment_number_size,
+            byteorder='big'
+        ) # segment invert number
  
         segment: bytes = subheader + subdata
         segments.append(segment)
 
     return segments 
+
+
+def get_segments_number(intervals, old_number) -> list:
+    '''...'''
+    response = []
+
+    if intervals[0] < old_number:
+        intervals = [old_number + 1] + intervals
+    else: intervals.pop(0)
+    intervals.append(intervals[-1])
+
+    for big_offset in range(0, len(intervals), 2):
+        small_offset = (big_offset + 1)
+        response.extend(range(
+            intervals[big_offset] - 1,
+            intervals[small_offset],
+            -1
+        ))
+    
+    if response[-1] < 0: response = response[:response[-1]]
+
+    return response
 
 
 def send_file_data(data: bytes, fullfilename: str, sock: socket.socket, address: tuple) -> int:
@@ -118,37 +145,49 @@ def send_file_data(data: bytes, fullfilename: str, sock: socket.socket, address:
     header_offset_end_size: int = 1 # size argument 1 byte    
     segment_number_size: int = 2 # size argument 2 byte
 
-    header_offset_end: bytes = (
-        header_offset_end_size + segment_number_size + len(fullfilename)
-    ).to_bytes(header_offset_end_size, byteorder='big')
+    header_offset_end: bytes = (len(fullfilename) + 1).to_bytes(header_offset_end_size, byteorder='big')
     fullfilename: bytes = fullfilename.encode('utf-8') 
-    data: bytes = header_offset_end + fullfilename + data
+    data: bytes = data + fullfilename + header_offset_end
 
     data_size: int = len(data)
+    
+    log('data_size:', data_size)
     segment_size = (1024*32) - segment_number_size
+    log('segment_size', segment_size)
     segments_number_max: int = (data_size // segment_size) 
 #    segments: list[bytes] = segmentation_file_data(data, data_size, segment_size, segment_number_size)
 
     sock.settimeout(1)
-    sequence_number = 0
-    failed = 0
+    old_number = segments_number_max
+    intervals = [old_number - 11]*2
+#    sequence_number = 0
+#    failed = 0
 
-    while sequence_number < segments_number_max:
-        offset_start = sequence_number * segment_size
-        offset_end = offset_start + segment_size
+    while intervals != [segments_number_max, 0]:
+        numbers = get_segments_number(intervals, old_number) 
+        old_number = intervals[-1]
 
-        segment_number: bytes = (segment_number_max - sequence_number).to_bytes(segment_number_size)
-        segment_data: bytes = data[offset_start:offset_end]
-        segment = segment_number + segment_data
+        log('intervals: ', intervals)
+        for segment_number in numbers: 
+            offset_start = segment_number * segment_size
+            offset_end = offset_start + segment_size
+            log('segment_number:', segment_number)
+            log('segments_number_max:', segments_number_max)
+            segment_number_bytes: bytes = segment_number.to_bytes(segment_number_size) # (segment_number_max - sequence_number).to_bytes(segment_number_size)
+            segment_data: bytes = data[offset_start:offset_end]
+            segment = segment_number.to_bytes(2, byteorder='big') + segment_data
 
-        sock.sendto(segment, address)
+            sock.sendto(segment, address)
 
-        sequence_number += 1
-    
-        if sequence_number % 10 == 0 or sequence_number == 0:
-            try: response = sock.recv(1024)
-            except:
-
+#        sequence_number += 1
+        
+        try: response = sock.recv(1024) 
+        except socket.timeout: intervals = [segments_number_max, old_number] + [old_number - 10]*2
+        else: intervals = [
+            int.from_bytes(response[offset, offset + 1]) 
+            for offset in range(0, len(response), 2)
+        ]
+                
 #    while sequence_number < len(segments) and failed < 10:
 #        segment = segments[sequence_number]
 #        sock.sendto(segment, address)
@@ -177,14 +216,14 @@ def accept_file_transfer(sock: socket.socket) -> tuple[bytes, int, str, tuple[st
     return subdata, segment_number, fullfilename, sender
 
 
-def accept_file_data(sock: socket.socket) -> tuple[bytes, str]:
-    ...   
+# def accept_file_data(sock: socket.socket) -> tuple[bytes, str]:
+#    ...   
 
 
-def accept_file_data(sock: socket.socket) -> tuple[bytes, str]:
+def accept_file_data(sock: socket.socket) -> (bytes, str):
     '''...'''
     buffer = []
-    interval = []
+    intervals = []
 
 #    segment_data, segment_number, fullfilename, sender = accept_file_transfer(sock)
 #    segment_number_old = segment_number
@@ -192,19 +231,24 @@ def accept_file_data(sock: socket.socket) -> tuple[bytes, str]:
 #    buffer = [segment_data] + ([None] * segment_number_max)
 #    sock.settimeout(1)
 
-    start_offset = None
-    end_offset = None
-    previous_offset = None
+#    start_offset = None
+#    end_offset = None
+#    previous_offset = None
 
-    increase_buffer: list = lambda: [None] * (segment_number - segment_number_max) + buffer
+    increase_buffer: list = lambda: [None] * ((segment_number + 1) - segment_number_max) + buffer
+    intervals_to_bytes: bytes = lambda: b''.join(offset.to_bytes(2, byteorder='big') for offset in intervals)
 
-    request = b''
-    while segment_number != 0:
+#    request = b''
+    segment_number = 0
+    segment_number_max = segment_number
+    while segment_number != 0 or buffer == []:
         try:
-            segment: bytes = sock.recv(1024*32)
+            segment, sender = sock.recvfrom(1024*32)
             segment_number = int.from_bytes(segment[:2], byteorder='big')
+            log('Segment_number:', segment_number)
         except socket.timeout:
-            sock.send_to(interval.from_bytes())
+            if intervals != []:
+                sock.send_to(intervals_to_bytes(), sender)
 #            if not request:
 #                sock.sendto(segment_number.to_bytes(byteorder='big'), sender)
 #                if failed == 10:
@@ -215,14 +259,24 @@ def accept_file_data(sock: socket.socket) -> tuple[bytes, str]:
                 buffer = increase_buffer()
                 segment_number_max = segment_number
          
-            segment_position = segment_number_max - segment_number
-            buffer[segment_position] = segment[2:]
-            interval = add_interval(interval, segment_number)
+            buffer[segment_number] = segment[2:]
+            log('intervals: ', intervals)
+            if intervals != []:
+                intervals = add_interval(intervals, segment_number)
+            else: intervals = [segment_number]*2
             accept_bar(
                 (segment_number_max - segment_number) + 1,
                 segment_number_max + 1
             )
-
-    return buffer, fullfilename
+    
+    header_offset_end = buffer[-1][-1]
+    header_offset_segment = len(buffer[-1]) - header_offset_end
+    fullfilename = buffer[-1][header_offset_segment:-1].decode('utf-8') 
+    buffer[-1] = buffer[-1][:header_offset_segment]
+    data = b''.join(segment for segment in buffer)      
+    log('size_data: ', len(data))
+    log('filename: ', fullfilename)
+    
+    return data, fullfilename
 
 
