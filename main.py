@@ -17,7 +17,7 @@ def documentation() -> bool:
 def send_message(address: tuple, message: str) -> bool:
     '''Sends the passed message.'''
     with get_socket() as sock:
-        send_file_data(message.encode('utf-8'), TypeData.message, sock, address)
+        send_file_data(sock, address, message.encode('utf-8'), TypeData.message)
 
 
 def send_file(address: tuple, path: str):
@@ -25,7 +25,7 @@ def send_file(address: tuple, path: str):
     with open(path, '+rb') as file:
         data = file.read()
     with get_socket() as sock:
-        send_file_data(data, path.split('/')[-1], sock, address)
+        send_file_data(sock, address, data, path.split('/')[-1])
 
 
 def server(address: tuple) -> bool:
@@ -44,8 +44,7 @@ def server(address: tuple) -> bool:
                     with open(fullfilename, '+wb') as file:
                         file.write(data)
             status = True
-        except socket.timeout as error:
-            print(sender, ', не доступен!')
+        except socket.timeout as error: ...
         except KeyboardInterrupt:
             status = True
 
