@@ -196,6 +196,8 @@ def accept(sock: socket.socket) -> (str, int, tuple, Intevals):
     
     response, address = sock.recvfrom(1024*32)
 
+    log(connect=address)
+
     size_max_number: int = response[-1]
     max_number: int = int.from_bytes(
         response[:size_max_number],
@@ -217,12 +219,14 @@ def accept(sock: socket.socket) -> (str, int, tuple, Intevals):
 
 
 def send_file_data(sock: socket.socket, address: tuple, data: bytes, fullfilename: str) -> int:
+
+    sock.settimeout(0.1)
+
     size_data = len(data)
     size_segment = (1024*32) - 2
     max_number = (size_data // size_segment) + 1
     max_number = connect(sock, address, max_number, fullfilename)
 
-    sock.settimeout(0.1)
     intervals = Intervals(max_number, 2)
 
     while intervals.old_number != 0 and not intervals.belongs_to(max_number):
@@ -245,12 +249,12 @@ def send_file_data(sock: socket.socket, address: tuple, data: bytes, fullfilenam
         
 def accept_file_data(sock: socket.socket) -> tuple[str, bytes]:
 
-    fullfilename, max_number, address, intervals = accept(sock)
-    count_segments = 0
-
     sock.settimeout(0.2)
 
+    fullfilename, max_number, address, intervals = accept(sock)
+    count_segments = 0
     buffer: list[bytes] = [b''] * (max_number + 1)
+
     while intervals.old_number != 0 or intervals:
         try: response = sock.recv(1024*32)
         except socket.timeout:
