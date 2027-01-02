@@ -1,4 +1,4 @@
-import socket, time
+import socket, time, random
 
 
 class Interval:
@@ -137,6 +137,102 @@ class Intervals:
                 ]
 
 
+class ManagerTLP:
+
+    def __init__(
+        self,
+        address: tuple[str, int] = None,
+        *,
+        available_ports: tuple[int, int] = (32768, 60999),
+    ):
+        self.sock = socket.socket(
+            socket.AF_INET,
+            socket.SOCK_DGRAM
+        )
+        if address is None:
+            port = random.randint(*available_ports) 
+            address = ("127.0.0.1", port)
+        self.sock.bind(address)
+        self.address = address
+
+        self.sessions = []
+
+        self.available_ports = available_ports
+
+
+    def shipment_with_comfirmation(self, address, request, failed = 100) -> bool:
+
+        response, response_address = b'', address
+        attempts = 0
+        sock.sendto(request, address)
+        while len(response) == 0 or response_address != address:
+            try: response, response_address = sock.recvfrom(1024, socket.MSG_PEEK)
+            except socket.timeout:
+                sock.sendto(request, address)
+                if attempts == failed: break
+                attempts += 1
+        else: return True
+
+        return False
+
+
+    def send(self, address: tuple[str, int], fullfilename: str, data: bytes):
+
+        size_data = len(data)
+        if size_data < (1024 * 31): all_size_segment = (1024 * 32)
+        else: all_size_segment = size_data
+
+        max_number = (size_data // all_size_segment) + 1
+        max_number_bytes = max_number.to_bytes(byteorder='big')
+        size_max_number = len(max_number_bytes)
+
+        buffer = []
+        size_segment = all_size_segment - size_max_number
+        for start_offset in range(0, size_data, size_segment):
+            end_offset = start_offset + size_segment + 1
+            buffer.append(data[start_offset:end_offset])
+
+        request = b''.join(
+            fullfilename.encode('utf-8')
+            max_number_bytes,
+            size_max_number.to_bytes(1, byteorder='big')
+        )
+
+        if self.shipment_with_comfirmation(address, request):
+            session = SessionTLP(
+                self.sock,
+                address,
+                fullfilename,
+                buffer,
+                max_number,
+                all_size_segment
+            )
+            self.sessions.append(session)
+        else: raise Exception()
+
+
+
+
+class SessionTLP:
+
+    def __init__(
+        self, sock: socket.socket,
+        address: tuple[str, int],
+        fullfilename: str,
+        buffer: list[bytes],
+        max_number: int,
+        all_size_segment: int
+    ):
+        self.sock = sock
+        self.address = address
+        self.fullfilename
+        self.buffer = buffer
+        self.max_number = max_number
+        self.all_size_segment = all_size_segment
+    
+
+
+
 def log(**kwargs):
     for name, value in kwargs.items():
         print(f'\033[32m{name}:\033[0m {value} ')
@@ -194,7 +290,10 @@ def connect(
 
 def accept(sock: socket.socket) -> (str, int, tuple, Intevals):
     
-    response, address = sock.recvfrom(1024*32)
+    response = b''
+    while response == b'':
+        try: response, address = sock.recvfrom(1024*32)
+        except socket.timeout: continue
 
     log(connect=address)
 
